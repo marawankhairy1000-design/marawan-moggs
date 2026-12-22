@@ -1,112 +1,182 @@
-// POST /api/convert → { loadstring, note }
-
-const MY_DOMAIN = 'https://marawan-loader-obf.vercel.app';
+const MY_DOMAIN = 'https://marawan-moggs-d6lh.vercel.app';
 
 async function uploadPasteRs(code) {
-  try {
-    const r = await fetch('https://paste.rs/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain' },
-      body: code,
-      signal: AbortSignal.timeout(8000),
-    });
 
-    if (r.ok) {
-      const url = (await r.text()).trim();
-      const m = url.match(/^https?:\/\/paste\.rs\/([A-Za-z0-9]+)$/);
+    try {
 
-      if (m) return { id: m[1], service: 'pr' };
+        const response = await fetch('https://paste.rs/', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'text/plain'
+            },
+            body: code,
+            signal: AbortSignal.timeout(12000)
+        });
+
+        if (response.ok) {
+
+            const url = (await response.text()).trim();
+
+            const match = url.match(
+                /^https?:\/\/paste\.rs\/([A-Za-z0-9]+)$/
+            );
+
+            if (match) {
+                return {
+                    id: match[1],
+                    service: 'pr'
+                };
+            }
+
+        }
+
+    } catch (error) {
+        console.error('paste.rs:', error.message);
     }
-  } catch (e) {
-    console.error('[paste.rs]', e.message);
-  }
 
-  return null;
+    return null;
+
 }
 
 async function uploadDpaste(code) {
-  try {
-    const r = await fetch('https://dpaste.com/api/v2/', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded'
-      },
-      body: new URLSearchParams({
-        content: code,
-        syntax: 'lua',
-        expiry_days: '365',
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
 
-    if (r.ok) {
-      let url = (await r.text()).trim();
-      const m = url.match(/^https?:\/\/dpaste\.com\/([A-Za-z0-9]+)(\.txt)?$/);
+    try {
 
-      if (m) return { id: m[1], service: 'dp' };
+        const response = await fetch(
+            'https://dpaste.com/api/v2/',
+            {
+                method: 'POST',
+
+                headers: {
+                    'Content-Type':
+                        'application/x-www-form-urlencoded'
+                },
+
+                body: new URLSearchParams({
+                    content: code,
+                    syntax: 'lua',
+                    expiry_days: '365'
+                }),
+
+                signal: AbortSignal.timeout(12000)
+            }
+        );
+
+        if (response.ok) {
+
+            const url = (await response.text()).trim();
+
+            const match = url.match(
+                /^https?:\/\/dpaste\.com\/([A-Za-z0-9]+)(\.txt)?$/
+            );
+
+            if (match) {
+                return {
+                    id: match[1],
+                    service: 'dp'
+                };
+            }
+
+        }
+
+    } catch (error) {
+        console.error('dpaste:', error.message);
     }
-  } catch (e) {
-    console.error('[dpaste.com]', e.message);
-  }
 
-  return null;
+    return null;
+
 }
 
 module.exports = async (req, res) => {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    return res.status(405).json({
-      error: 'Method not allowed'
-    });
-  }
 
-  const body = typeof req.body === 'string'
-    ? JSON.parse(req.body)
-    : (req.body || {});
+    if (req.method !== 'POST') {
 
-  const code = body.code || '';
-  const rawName = (body.name || '').trim();
+        res.setHeader('Allow', 'POST');
 
-  if (!code.trim()) {
-    return res.status(400).json({
-      error: 'Please enter Lua code first'
-    });
-  }
+        return res.status(405).json({
+            error: 'Method not allowed'
+        });
 
-  const safeName = rawName.replace(/[^A-Za-z0-9_-]/g, '');
+    }
 
-  let uploaded = await uploadPasteRs(code);
+    try {
 
-  if (!uploaded) {
-    uploaded = await uploadDpaste(code);
-  }
+        const body = typeof req.body === 'string'
+            ? JSON.parse(req.body)
+            : (req.body || {});
 
-  if (uploaded) {
-    const id = `${uploaded.service}_${uploaded.id}`;
-    const srcParam = safeName ? `${safeName}:${id}` : id;
+        const code = body.code || '';
 
-    const rawUrl = `${MY_DOMAIN}/api/loader?src=${srcParam}`;
+        const rawName = (body.name || '').trim();
 
-    const loadstring =
-      `loadstring(game:HttpGet("${rawUrl}"))()`;
+        if (typeof code !== 'string' || !code.trim()) {
 
-    return res.status(200).json({
-      loadstring,
-      method: 'url',
-      name: safeName || '',
-      note: 'Ready — obf by MARAWAN',
-    });
-  }
+            return res.status(400).json({
+                error: 'Please enter Lua code first'
+            });
 
-  const b64 = Buffer.from(code, 'utf-8').toString('base64');
-  const dataUrl = `data:text/plain;base64,${b64}`;
+        }
 
-  const loadstring =
-    `loadstring(game:HttpGet("${dataUrl}"))()`;
+        if (Buffer.byteLength(code, 'utf8') > 1024 * 1024) {
 
-  return res.status(200).json({
-    loadstring,
-    method: 'base64',
-    note: 'Base64 fallback — obf by MARAWAN',
-  });
+            return res.status(413).json({
+                error: 'Maximum code size is 1 MB'
+            });
+
+        }
+
+        const safeName = rawName
+            .replace(/[^A-Za-z0-9_.-]/g, '')
+            .slice(0, 80);
+
+        let uploaded = await uploadPasteRs(code);
+
+        if (!uploaded) {
+            uploaded = await uploadDpaste(code);
+        }
+
+        if (!uploaded) {
+
+            return res.status(502).json({
+                error: 'Upload failed. Please try again.'
+            });
+
+        }
+
+        const id = `${uploaded.service}_${uploaded.id}`;
+
+        const srcParam = safeName
+            ? `${safeName}:${id}`
+            : id;
+
+        const rawUrl =
+            `${MY_DOMAIN}/api/loader?src=${encodeURIComponent(srcParam)}`;
+
+        const loadstring =
+            `loadstring(game:HttpGet("${rawUrl}"))()`;
+
+        return res.status(200).json({
+
+            loadstring,
+
+            method: 'url',
+
+            name: safeName,
+
+            note: 'THE SCRIPT DOES NOT OBFUSCATE',
+
+            obfuscated: false
+
+        });
+
+    } catch (error) {
+
+        console.error(error);
+
+        return res.status(500).json({
+            error: 'Internal server error'
+        });
+
+    }
+
 };
